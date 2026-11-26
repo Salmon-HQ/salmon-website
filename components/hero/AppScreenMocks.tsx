@@ -179,7 +179,7 @@ function SheetOverHome({ title, top, children }: { title: string; top: number; c
 }
 
 /** The app's QRCode with brandKnockout, full width inside the sheet's gutter. */
-function BrandQr() {
+export function BrandQr() {
   return (
     <div
       className="relative self-center overflow-hidden"
