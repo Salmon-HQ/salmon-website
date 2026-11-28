@@ -3,23 +3,28 @@
 import Image from 'next/image';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { u } from './phone-scale';
-import { BottomFade, COLORS, IconBubble, ScreenGround, TOKENS, UnderlineTab, WalletHeader, cardStyle, changeColor, tabular } from './mock-kit';
+import { BottomFade, CapsLabel, COLORS, IconBubble, ScreenGround, TOKENS, UnderlineTab, WalletHeader, cardStyle, changeColor, tabular } from './mock-kit';
 import {
+  CatalogRow,
   ClockBold,
+  ROW_TOP,
   SheetHandle,
   SheetTitle,
   applyLightPalette,
   clamp,
   current,
+  ink,
   isLight,
+  paymentsFlowState,
   pressOf,
   pressed,
+  settle,
   sheetAt,
   sheetStyle,
   sink,
   span,
 } from './PaymentsFlowMock';
-import { ArrowDownLeftIcon, ArrowUpRightIcon, EyeIcon, FadersIcon, PlusIcon } from './wallet-icons';
+import { ArrowDownLeftIcon, ArrowUpRightIcon, ArrowsLeftRightIcon, EyeIcon, FadersIcon, PlusIcon, QrCodeIcon } from './wallet-icons';
 
 /**
  * Reordering Home's tabs, on the same Home and with the same logic as the other flows: the whole screen is a
@@ -28,16 +33,31 @@ import { ArrowDownLeftIcon, ArrowUpRightIcon, EyeIcon, FadersIcon, PlusIcon } fr
  * Mirrors salmon-wallet-frontend: HomeTabOrderSheet (the sheet, its rows, the drag), PortfolioSubTabs and
  * UnderlineTabs (the row and how it re-flows), BottomSheetContainer and usePressMotion. Two Powerups are
  * installed, so the row reads Assets, NFTs, Swap, Payments; Payments is dragged to the top.
+ *
+ * A setup with `add` starts one step earlier, on a Home with no Powerups: progress 0..1 is the catalogue turning
+ * that Powerup on (the Payments flow's own stretches), and 1..2 is the arranging, on the three tabs that result.
  */
 
 /** The message that carries the progress, 0..1 (a negative value is the plain Home). */
 export const ARRANGE_PROGRESS_MESSAGE = 'salmon-arrange-progress';
 
-const TABS = ['Assets', 'NFTs', 'Swap', 'Payments'] as const;
-/** The row that is dragged, where it lands, and the order that results. */
-const FROM = 3;
-const TO = 0;
-const AFTER = [3, 0, 1, 2];
+/** The tabs on Home, the row that is dragged and where it lands; `add` is the Powerup the catalogue turns on first. */
+export interface ArrangeSetup {
+  tabs: readonly string[];
+  from: number;
+  to: number;
+  add?: 'Swap' | 'Payments';
+}
+const DEFAULT: ArrangeSetup = { tabs: ['Assets', 'NFTs', 'Swap', 'Payments'], from: 3, to: 0 };
+export const BUILD_SETUPS: Record<string, ArrangeSetup> = {
+  swap: { tabs: ['Assets', 'NFTs', 'Swap'], from: 2, to: 0, add: 'Swap' },
+  payments: { tabs: ['Assets', 'NFTs', 'Payments'], from: 2, to: 1, add: 'Payments' },
+};
+const orderAfter = ({ tabs, from, to }: ArrangeSetup) => {
+  const order = tabs.map((_, i) => i);
+  order.splice(to, 0, order.splice(from, 1)[0]);
+  return order;
+};
 /** A row is 74 pt (a 44 pt grip inside 14 of padding and a 1 pt edge); 20 between rows. */
 const ROW = 74;
 const STRIDE = ROW + 20;
@@ -67,16 +87,19 @@ export interface ArrangeFlowState {
   room: number[];
   /** Home's row: 0 in the old order, 1 in the new one. */
   reflow: number;
+  /** The catalogue step of a setup with `add`: the button, the sheet, the switch and the tab that arrives. */
+  install?: { fabPress: number; fabLeap: number; catalog: number; on: boolean; added: number };
 }
 
-export function arrangeFlowState(p: number): ArrangeFlowState {
+export function arrangeFlowState(p: number, setup: ArrangeSetup = DEFAULT): ArrangeFlowState {
+  const { tabs, from: FROM, to: TO } = setup;
   const d = span(p, 0.22, 0.44);
   const hand = (x: number) => (1 - Math.cos(Math.PI * clamp(x))) / 2;
   const distance = FROM - TO;
   const dropped = p >= 0.44;
   // The finger crosses the middle of each row above it; from that moment the row drifts down.
-  const room = TABS.map((_, i) => {
-    if (i >= FROM) return 0;
+  const room = tabs.map((_, i) => {
+    if (i >= FROM || i < TO) return 0;
     if (dropped) return 1;
     const crossedAt = (Math.acos(1 - (2 * (FROM - i - 0.5)) / distance) / Math.PI) * TRAVEL;
     return current(clamp((d - crossedAt) / DRIFT));
@@ -91,6 +114,12 @@ export function arrangeFlowState(p: number): ArrangeFlowState {
   };
 }
 
+/** A setup with `add`: the catalogue first (0..1), then the arranging (1..2). */
+export function buildFlowState(q: number, setup: ArrangeSetup): ArrangeFlowState {
+  const { fabPress, fabLeap, catalog, on, added } = paymentsFlowState(Math.min(q, 0.36));
+  return { ...arrangeFlowState(q - 1, setup), install: { fabPress, fabLeap, catalog, on, added } };
+}
+
 const grip = (size: string, color: string) => (
   <svg style={{ width: size, height: size }} viewBox="0 0 256 256" aria-hidden="true">
     {[92, 164].flatMap((x) => [60, 128, 196].map((y) => <circle key={`${x}-${y}`} cx={x} cy={y} r={12} fill={color} />))}
@@ -103,7 +132,7 @@ const minus = (size: string, color: string) => (
 );
 
 /** UnderlineTabs with a changed order: each tab slides to its new place (drift, on current), the bar with Assets. */
-function SubTabs({ reflow }: { reflow: number }) {
+function SubTabs({ reflow, setup, added }: { reflow: number; setup: ArrangeSetup; added: number }) {
   const row = useRef<HTMLDivElement>(null);
   const [widths, setWidths] = useState<number[]>([]);
   useLayoutEffect(() => {
@@ -123,12 +152,12 @@ function SubTabs({ reflow }: { reflow: number }) {
     });
     return x;
   };
-  const before = place([0, 1, 2, 3]);
-  const after = place(AFTER);
+  const before = place(setup.tabs.map((_, i) => i));
+  const after = place(orderAfter(setup));
   const xOf = (tab: number) => before[tab] + (after[tab] - before[tab]) * reflow;
   return (
     <div ref={row} className="relative flex-1" style={{ height: u(26.4) }}>
-      {TABS.map((label, tab) => (
+      {setup.tabs.map((label, tab) => (
         <span
           key={label}
           data-tab
@@ -140,6 +169,10 @@ function SubTabs({ reflow }: { reflow: number }) {
             fontWeight: tab === 0 ? 700 : 600,
             color: tab === 0 ? COLORS.textPrimary : COLORS.textSecondary,
             visibility: widths.length ? 'visible' : 'hidden',
+            // A new tab floats in: 8 pt up and from 0.95 on settle, its opacity on sink.
+            ...(label === setup.add && added < 1
+              ? { opacity: sink(added), transform: `translateY(${u(8 * (1 - settle(added)))}) scale(${0.95 + 0.05 * settle(added)})` }
+              : {}),
           }}
         >
           {label}
@@ -150,8 +183,9 @@ function SubTabs({ reflow }: { reflow: number }) {
   );
 }
 
-export function ArrangeHomeMock({ state }: { state: ArrangeFlowState }) {
+export function ArrangeHomeMock({ state, setup = DEFAULT }: { state: ArrangeFlowState; setup?: ArrangeSetup }) {
   const { press, sheet, lifted, drag, room, reflow } = state;
+  const install = state.install ?? { fabPress: 0, fabLeap: 0, catalog: 0, on: true, added: 1 };
   const light = isLight();
 
   return (
@@ -196,7 +230,7 @@ export function ArrangeHomeMock({ state }: { state: ArrangeFlowState }) {
 
           {/* PortfolioSubTabs: the tabs, and the arrange control pinned at the right */}
           <div className="flex items-center" style={{ gap: u(12) }}>
-            <SubTabs reflow={reflow} />
+            <SubTabs reflow={reflow} setup={setup} added={install.added} />
             <span style={pressed(press)}>
               <IconBubble size={36} tone="outline">
                 <FadersIcon size={u(18)} color={COLORS.textSecondary} />
@@ -239,13 +273,51 @@ export function ArrangeHomeMock({ state }: { state: ArrangeFlowState }) {
         <BottomFade />
       )}
 
-      <span className="absolute z-20" style={{ right: u(12), bottom: u(54), borderRadius: '9999px', boxShadow: light ? '0 0 12px rgba(22, 28, 45, 0.24)' : '0 0 12px rgba(0, 0, 0, 0.64)' }}>
-        <IconBubble size={48} tone="accent">
-          <PlusIcon size={u(24)} color={COLORS.accentOnFill} />
-        </IconBubble>
+      {/* PowerupsFab: it leaps when tapped — 6 pt up, tilted 14° — and lands. */}
+      <span
+        className="absolute z-20"
+        style={{
+          right: u(12),
+          bottom: u(54),
+          borderRadius: '9999px',
+          boxShadow: light ? '0 0 12px rgba(22, 28, 45, 0.24)' : '0 0 12px rgba(0, 0, 0, 0.64)',
+          transform: `translateY(${u(-6 * install.fabLeap)}) rotate(${-14 * install.fabLeap}deg)`,
+        }}
+      >
+        <span className="block" style={pressed(install.fabPress)}>
+          <IconBubble size={48} tone="accent">
+            <PlusIcon size={u(24)} color={COLORS.accentOnFill} />
+          </IconBubble>
+        </span>
       </span>
 
-      <div className="absolute inset-0 z-30" style={{ backgroundColor: COLORS.backdrop, opacity: sheet }} />
+      <div className="absolute inset-0 z-30" style={{ backgroundColor: COLORS.backdrop, opacity: Math.max(sheet, install.catalog) }} />
+
+      {/* PowerupsCatalog — it stands exactly on the sub-tabs row */}
+      {setup.add && (
+        <div className="absolute inset-x-0 bottom-0 z-40 flex flex-col" style={{ ...sheetStyle(), top: u(ROW_TOP), transform: sheetAt(install.catalog) }}>
+          <SheetHandle />
+          <div className="flex flex-col text-center" style={{ gap: u(4), paddingInline: u(12) }}>
+            <SheetTitle>Powerups</SheetTitle>
+            <p className="font-medium" style={{ fontSize: u(16), lineHeight: 1.4, color: COLORS.textSecondary }}>
+              Add-ons that give your wallet new abilities.
+            </p>
+          </div>
+          <div className="flex flex-col" style={{ gap: u(20), paddingInline: u(12), paddingTop: u(12) }}>
+            <CapsLabel>Core</CapsLabel>
+            <CatalogRow icon={<ArrowsLeftRightIcon size={u(20)} color={ink()} bold />} title="Swap" subtitle="Exchange one token for another" on={setup.add === 'Swap' && install.on} />
+            <CatalogRow icon={<QrCodeIcon size={u(20)} color={ink()} bold />} title="Payments" subtitle="Ask for USDC with a QR code" on={setup.add === 'Payments' && install.on} />
+            <CapsLabel>Community</CapsLabel>
+            <div style={{ paddingBlock: u(20) }}>
+              <div className="text-center" style={{ ...cardStyle, padding: u(24) }}>
+                <p className="font-bold" style={{ fontSize: u(18), lineHeight: 1.4, color: COLORS.textPrimary }}>
+                  Nothing here yet
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* HomeTabOrderSheet — it hugs its content; nothing to confirm, every drop is applied */}
       <div className="absolute inset-x-0 bottom-0 z-40 flex flex-col" style={{ ...sheetStyle(), transform: sheetAt(sheet) }}>
@@ -257,8 +329,8 @@ export function ArrangeHomeMock({ state }: { state: ArrangeFlowState }) {
           </p>
         </div>
         <div className="flex flex-col" style={{ paddingInline: u(12), paddingTop: u(12), paddingBottom: u(64), gap: u(20) }}>
-          {TABS.map((label, i) => {
-            const dragged = i === FROM;
+          {setup.tabs.map((label, i) => {
+            const dragged = i === setup.from;
             const shift = dragged ? drag : room[i];
             return (
               <div
@@ -279,7 +351,7 @@ export function ArrangeHomeMock({ state }: { state: ArrangeFlowState }) {
                 <p className="min-w-0 flex-1 truncate font-bold" style={{ fontSize: u(16), lineHeight: 1.4, color: COLORS.textPrimary }}>
                   {label}
                 </p>
-                {i >= 2 && <span style={{ padding: u(12) }}>{minus(u(20), COLORS.textTertiary)}</span>}
+                {(label === 'Swap' || label === 'Payments') && <span style={{ padding: u(12) }}>{minus(u(20), COLORS.textTertiary)}</span>}
                 <span style={{ padding: u(12) }}>{grip(u(20), COLORS.textTertiary)}</span>
               </div>
             );
@@ -290,7 +362,17 @@ export function ArrangeHomeMock({ state }: { state: ArrangeFlowState }) {
   );
 }
 
-export default function ArrangeFlowMock({ initialProgress = -1, theme = 'dark' }: { initialProgress?: number; theme?: 'dark' | 'light' }) {
+export default function ArrangeFlowMock({
+  initialProgress = -1,
+  theme = 'dark',
+  build,
+}: {
+  initialProgress?: number;
+  theme?: 'dark' | 'light';
+  /** A key of BUILD_SETUPS; the page passes the name, because the setups live on the client. */
+  build?: string;
+}) {
+  const setup = (build && BUILD_SETUPS[build]) || DEFAULT;
   const [progress, setProgress] = useState(initialProgress);
   // The light palette is applied in the browser, before the first drawing; the server draws nothing for it.
   const [ready, setReady] = useState(theme === 'dark');
@@ -312,5 +394,5 @@ export default function ArrangeFlowMock({ initialProgress = -1, theme = 'dark' }
     return () => window.removeEventListener('message', onMessage);
   }, []);
 
-  return ready ? <ArrangeHomeMock state={arrangeFlowState(progress)} /> : null;
+  return ready ? <ArrangeHomeMock state={setup.add ? buildFlowState(progress, setup) : arrangeFlowState(progress, setup)} setup={setup} /> : null;
 }

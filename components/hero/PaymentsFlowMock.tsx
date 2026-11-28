@@ -291,7 +291,7 @@ function SystemSwitch({ on }: { on: boolean }) {
   );
 }
 
-function CatalogRow({ icon, title, subtitle, on }: { icon: ReactNode; title: string; subtitle: string; on: boolean }) {
+export function CatalogRow({ icon, title, subtitle, on }: { icon: ReactNode; title: string; subtitle: string; on: boolean }) {
   return (
     <div className="flex items-center" style={{ ...cardStyle, gap: u(12) }}>
       <IconBubble size={44} tone="accentTint" radius={16}>
