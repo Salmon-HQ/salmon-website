@@ -12,7 +12,7 @@ export const SOON_POWERUPS = [
 
 export const comingSoonHtml = `<div id=coming-soon class=salmon-soon>
   <div class=salmon-soon-card>
-    <p class=salmon-soon-eyebrow>Powerups by the community</p>
+    <p class=salmon-soon-eyebrow>Powerups from the ecosystem</p>
     <h2 class=salmon-soon-title>Coming soon</h2>
     <ul class=salmon-visually-hidden>${SOON_POWERUPS.map((powerup) => `<li>${powerup.name} by ${powerup.partner}</li>`).join('')}</ul>
     <iframe class=salmon-soon-rows src="/powerup-rows" title="" aria-hidden=true tabindex=-1 loading=lazy></iframe>
