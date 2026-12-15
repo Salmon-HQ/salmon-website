@@ -102,7 +102,8 @@ ${mob.css}
 `;
 
 // A frame inside the home page, not a page of its own.
-export const metadata: Metadata = { robots: { index: false } };
+// darkreader-lock: the mock is dark by design; Dark Reader recolouring it only causes a hydration mismatch.
+export const metadata: Metadata = { robots: { index: false }, other: { 'darkreader-lock': 'true' } };
 
 /** The Coming soon Powerups as the wallet's PowerupRow, switched off, rising in a loop. Shown inside the landing's orange card. */
 export default function PowerupRows() {
