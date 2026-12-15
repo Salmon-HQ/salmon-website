@@ -18,7 +18,8 @@ const SCREENS: Record<string, ReactNode> = {
 // ?screen= picks a static screen; ?flow=powerups is the Powerups phone, driven
 // by the landing's scroll; ?step=1-3 pins a flow step for checking it alone.
 // A frame inside the home page, not a page of its own.
-export const metadata: Metadata = { robots: { index: false } };
+// darkreader-lock: the mock is dark by design; Dark Reader recolouring it only causes a hydration mismatch.
+export const metadata: Metadata = { robots: { index: false }, other: { 'darkreader-lock': 'true' } };
 
 export default async function PhonePreview({
   searchParams,
